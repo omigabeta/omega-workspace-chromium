@@ -1,2 +1,2 @@
-# omega-workspace-wisp
-a scramjet wisp thingy that is used for omega workspace
+# omega-workspace-chromium
+Omega Workspace's Chromium backend or something, used for the Chromium browsing feature in Omega Workspace
