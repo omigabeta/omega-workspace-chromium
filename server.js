@@ -4,9 +4,11 @@ import { chromium } from "playwright";
 
 const PORT = process.env.PORT || 8080;
 const MAX_SESSIONS = +(process.env.MAX_SESSIONS || 1);   // free tier: keep to 1
-const QUALITY = +(process.env.QUALITY || 50);            // JPEG quality 1-100
+const QUALITY = +(process.env.QUALITY || 60);            // JPEG quality 1-100
 const START_URL = process.env.START_URL || "https://www.google.com";
-const VIEW = { width: 1280, height: 720 };
+// Lower resolution = fewer pixels to encode = higher FPS on a weak CPU.
+// Raise VIEW_W/VIEW_H for a sharper picture if you move to a beefier instance.
+const VIEW = { width: +(process.env.VIEW_W || 1024), height: +(process.env.VIEW_H || 576) };
 
 // Chromium flags tuned for a small (512MB) container.
 const LAUNCH_ARGS = [
