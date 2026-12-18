@@ -3,7 +3,7 @@ import { WebSocketServer } from "ws";
 import { chromium } from "playwright";
 
 const PORT = process.env.PORT || 8080;
-const MAX_SESSIONS = +(process.env.MAX_SESSIONS || 1);   // free tier: keep to 1
+const MAX_SESSIONS = +(process.env.MAX_SESSIONS || 2);   // concurrent browsers; raise with more CPU
 const QUALITY = +(process.env.QUALITY || 60);            // JPEG quality 1-100
 const START_URL = process.env.START_URL || "https://www.google.com";
 // Lower resolution = fewer pixels to encode = higher FPS on a weak CPU.
@@ -39,18 +39,42 @@ function keyEventFrom(m) {
   return ev;
 }
 
-wss.on("connection", async (ws) => {
-  if (active >= MAX_SESSIONS) {
-    try { ws.send(JSON.stringify({ t: "busy" })); ws.close(); } catch (e) {}
-    return;
+const waiting = [];
+function broadcastQueue() {
+  waiting.forEach((ws, i) => {
+    try { if (ws.readyState === 1) ws.send(JSON.stringify({ t: "queue", pos: i + 1, total: waiting.length })); } catch (e) {}
+  });
+}
+function pump() {
+  while (active < MAX_SESSIONS && waiting.length) {
+    const ws = waiting.shift();
+    if (!ws || ws.readyState !== 1) continue;
+    active++;
+    startSession(ws);
   }
-  active++;
+  broadcastQueue();
+}
+
+wss.on("connection", (ws) => {
+  if (active < MAX_SESSIONS) { active++; startSession(ws); return; }
+  // All browsers busy -> hold this connection open in a queue.
+  waiting.push(ws);
+  const drop = () => { const i = waiting.indexOf(ws); if (i >= 0) { waiting.splice(i, 1); broadcastQueue(); } };
+  ws.on("close", drop); ws.on("error", drop);
+  broadcastQueue();
+});
+
+async function startSession(ws) {
   let browser = null, page = null, cdp = null, closed = false;
   const send = (o) => { if (ws.readyState === 1) { try { ws.send(JSON.stringify(o)); } catch (e) {} } };
   const cleanup = async () => {
     if (closed) return; closed = true; active = Math.max(0, active - 1);
     try { await browser?.close(); } catch (e) {}
+    pump();   // a slot opened -> promote the next person in line
   };
+  // Attach early: if the user drops while Chromium is still launching, free the slot.
+  ws.on("close", cleanup);
+  ws.on("error", cleanup);
 
   try {
     browser = await chromium.launch({ headless: true, args: LAUNCH_ARGS });
@@ -116,9 +140,6 @@ wss.on("connection", async (ws) => {
       }
     } catch (e) { /* ignore transient input errors */ }
   });
-
-  ws.on("close", cleanup);
-  ws.on("error", cleanup);
-});
+}
 
 httpServer.listen(PORT, "0.0.0.0", () => console.log(`Omega Chromium server listening on :${PORT}`));
